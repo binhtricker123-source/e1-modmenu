@@ -141,7 +141,11 @@ extern "C" void EL_ApplyPlayerConfig(const ModConfig& c){
         // NetworkHealthController +0x78 = 774, +0x90 = 774 (current/max).
         void* type=il2cpp_extra::TypeObject(il2cpp_extra::ClassAny(
             "CombatAnimal.CommonNetworking.Health","NetworkHealthController"));
-        Vec3 local{0,0,0}; EL_CollectEntities(nullptr,0,&local);
+        Vec3 local{0,0,0};
+        if(void* ltr=LocalTransform()){
+            auto gp=(GetPosFn)Il2Cpp::AtRva(kGetPosition);
+            local=gp(ltr,nullptr);
+        }
         if(type){
             auto find=(FindFn)Il2Cpp::AtRva(kFindObjectsOfType);
             void* arr=find(type,nullptr);
@@ -171,6 +175,80 @@ extern "C" void EL_ApplyPlayerConfig(const ModConfig& c){
                         auto ctor=(CtorFn)Il2Cpp::AtRva(0x48E83A8); // OitEqlxBtT.ctor(float)
                         ctor((char*)best+0x78,mx,nullptr);
                     }
+                }
+            }
+        }
+    }
+    // Movement: verified named fields in CharacterMovementController
+    // acceleration 0x58, jumpVelocity 0x88, slideSpeed 0xB8,
+    // _speedStatDependentForceFactor 0x160 (dump.cs TypeDefIndex 9392).
+    {
+        static void* moveObj=nullptr;
+        static float origAccel=0,origJump=0,origSlide=0,origForce=0,origGravity=0;
+        void* type=il2cpp_extra::TypeObject(il2cpp_extra::ClassAny(
+            "CombatAnimal.CommonControllers.MovementController.CharacterMovement",
+            "CharacterMovementController"));
+        Vec3 local{0,0,0};
+        if(void* ltr=LocalTransform()){
+            auto gp=(GetPosFn)Il2Cpp::AtRva(kGetPosition); local=gp(ltr,nullptr);
+        }
+        if(type){
+            auto find=(FindFn)Il2Cpp::AtRva(kFindObjectsOfType);
+            void* arr=find(type,nullptr);
+            if(arr){
+                int64_t len=*(int64_t*)((char*)arr+0x18);
+                auto getTr=(GetTrFn)Il2Cpp::AtRva(kGetTransform);
+                auto getPos=(GetPosFn)Il2Cpp::AtRva(kGetPosition);
+                void* best=nullptr; float bestD=1e18f;
+                for(int64_t i=0;i<len&&len<=512;i++){
+                    void* obj=*(void**)((char*)arr+0x20+i*8);
+                    if(!Alive(obj)) continue;
+                    void* tr=getTr(obj,nullptr); if(!Alive(tr)) continue;
+                    Vec3 pp=getPos(tr,nullptr); if(!Finite(pp)) continue;
+                    float dx=pp.x-local.x,dy=pp.y-local.y,dz=pp.z-local.z;
+                    float d=dx*dx+dy*dy+dz*dz;
+                    if(d<bestD){bestD=d;best=obj;}
+                }
+                if(best&&bestD<25.0f){
+                    if(moveObj!=best){
+                        moveObj=best;
+                        DecodeObfFloat(best,0x58,&origAccel);
+                        DecodeObfFloat(best,0x88,&origJump);
+                        DecodeObfFloat(best,0xB8,&origSlide);
+                        DecodeObfFloat(best,0x160,&origForce);
+                        DecodeObfFloat(best,0xA0,&origGravity);
+                    }
+                    using CtorFn=void(*)(void*,float,void*);
+                    auto ctor=(CtorFn)Il2Cpp::AtRva(0x48E83A8);
+                    if(origAccel>0) ctor((char*)best+0x58,origAccel*c.moveSpeed,nullptr);
+                    if(origSlide>0) ctor((char*)best+0xB8,origSlide*c.moveSpeed,nullptr);
+                    if(origForce>0) ctor((char*)best+0x160,origForce*c.moveSpeed,nullptr);
+                    if(origJump>0)  ctor((char*)best+0x88,origJump*c.jumpHeight,nullptr);
+                    // Noclip/Fly: zero gravity (verified field 0xA0), restore otherwise.
+                    if(origGravity!=0)
+                        ctor((char*)best+0xA0,(c.noclip||c.fly)?0.0f:origGravity,nullptr);
+                }
+            }
+        }
+    }
+    if(c.aimAssist){
+        Entity ents[128]; Vec3 local{0,0,0};
+        int n=EL_CollectEntities(ents,128,&local);
+        int best=-1; float bestD=1e18f;
+        for(int i=0;i<n;i++){
+            float dx=ents[i].pos.x-local.x, dz=ents[i].pos.z-local.z;
+            float d=dx*dx+dz*dz;
+            if(d<bestD && d>0.01f){bestD=d;best=i;}
+        }
+        if(best>=0 && bestD<2500.0f){
+            if(void* ltr=LocalTransform()){
+                Vec3 fwd{ents[best].pos.x-local.x,0,ents[best].pos.z-local.z};
+                float len=std::sqrt(fwd.x*fwd.x+fwd.z*fwd.z);
+                if(len>0.01f){
+                    fwd.x/=len; fwd.z/=len;
+                    using SetFwdFn=void(*)(void*,Vec3,void*);
+                    auto setFwd=(SetFwdFn)Il2Cpp::AtRva(0x550A4B4); // Transform.set_forward
+                    setFwd(ltr,fwd,nullptr);
                 }
             }
         }
@@ -299,4 +377,98 @@ extern "C" bool EL_ScreenSize(int* w,int* h){
     auto gh=(GetIntFn)Il2Cpp::AtRva(0x547610C); // Screen.get_height
     *w=gw(nullptr); *h=gh(nullptr);
     return *w>0&&*h>0;
+}
+
+extern "C" bool EL_HealFull(){
+    ModConfig c{}; c.godMode=true; EL_ApplyPlayerConfig(c); return true;
+}
+extern "C" bool EL_TeleportNearest(){
+    Entity ents[128]; Vec3 local{0,0,0};
+    int n=EL_CollectEntities(ents,128,&local);
+    if(n<=0) return false;
+    int best=-1; float bestD=1e18f;
+    for(int i=0;i<n;i++){
+        float dx=ents[i].pos.x-local.x, dz=ents[i].pos.z-local.z;
+        float d=dx*dx+dz*dz;
+        if(d<bestD){bestD=d;best=i;}
+    }
+    if(best<0) return false;
+    Vec3 p=ents[best].pos; p.x+=1.5f;
+    EL_SetLocalPosition(p);
+    return true;
+}
+
+// Diagnostic: dump named movement fields of nearest local controller.
+extern "C" int EL_DumpMovement(char* buf,int bufSize){
+    if(!buf||bufSize<64||!Il2Cpp::Init()) return 0;
+    void* type=il2cpp_extra::TypeObject(il2cpp_extra::ClassAny(
+        "CombatAnimal.CommonControllers.MovementController.CharacterMovement",
+        "CharacterMovementController"));
+    if(!type){ std::snprintf(buf,bufSize,"move fail: type"); return 1; }
+    auto find=(FindFn)Il2Cpp::AtRva(kFindObjectsOfType);
+    void* arr=find(type,nullptr);
+    if(!arr){ std::snprintf(buf,bufSize,"move fail: find"); return 1; }
+    int64_t len=*(int64_t*)((char*)arr+0x18);
+    Vec3 local{0,0,0};
+    if(void* ltr=LocalTransform()){
+        auto gp=(GetPosFn)Il2Cpp::AtRva(kGetPosition); local=gp(ltr,nullptr);
+    }
+    auto getTr=(GetTrFn)Il2Cpp::AtRva(kGetTransform);
+    auto getPos=(GetPosFn)Il2Cpp::AtRva(kGetPosition);
+    void* best=nullptr; float bestD=1e18f;
+    for(int64_t i=0;i<len&&len<=512;i++){
+        void* obj=*(void**)((char*)arr+0x20+i*8);
+        if(!Alive(obj)) continue;
+        void* tr=getTr(obj,nullptr); if(!Alive(tr)) continue;
+        Vec3 pp=getPos(tr,nullptr); if(!Finite(pp)) continue;
+        float dx=pp.x-local.x,dy=pp.y-local.y,dz=pp.z-local.z;
+        float d=dx*dx+dy*dy+dz*dz;
+        if(d<bestD){bestD=d;best=obj;}
+    }
+    if(!best){ std::snprintf(buf,bufSize,"move fail: none"); return 1; }
+    float accel=0,jump=0,grav=0,slide=0,force=0;
+    DecodeObfFloat(best,0x58,&accel); DecodeObfFloat(best,0x88,&jump);
+    DecodeObfFloat(best,0xA0,&grav);  DecodeObfFloat(best,0xB8,&slide);
+    DecodeObfFloat(best,0x160,&force);
+    std::snprintf(buf,bufSize,
+        "accel %.2f jump %.2f grav %.2f\nslide %.2f force %.3f dist %.1f",
+        accel,jump,grav,slide,force,std::sqrt(bestD));
+    return 1;
+}
+
+// Diagnostic: SkillController activeSkills + cast timer (named fields,
+// dump.cs TypeDefIndex 9984: activeSkills 0x68, abeolomaoja 0x130).
+extern "C" int EL_DumpSkill(char* buf,int bufSize){
+    if(!buf||bufSize<64||!Il2Cpp::Init()) return 0;
+    void* type=il2cpp_extra::TypeObject(il2cpp_extra::ClassAny(
+        "CombatAnimal.RPGModule.SkillSystem.SkillController","SkillController"));
+    if(!type){ std::snprintf(buf,bufSize,"skill fail: type"); return 1; }
+    auto find=(FindFn)Il2Cpp::AtRva(kFindObjectsOfType);
+    void* arr=find(type,nullptr);
+    if(!arr){ std::snprintf(buf,bufSize,"skill fail: find"); return 1; }
+    int64_t len=*(int64_t*)((char*)arr+0x18);
+    Vec3 local{0,0,0};
+    if(void* ltr=LocalTransform()){
+        auto gp=(GetPosFn)Il2Cpp::AtRva(kGetPosition); local=gp(ltr,nullptr);
+    }
+    auto getTr=(GetTrFn)Il2Cpp::AtRva(kGetTransform);
+    auto getPos=(GetPosFn)Il2Cpp::AtRva(kGetPosition);
+    void* best=nullptr; float bestD=1e18f;
+    for(int64_t i=0;i<len&&len<=512;i++){
+        void* obj=*(void**)((char*)arr+0x20+i*8);
+        if(!Alive(obj)) continue;
+        void* tr=getTr(obj,nullptr); if(!Alive(tr)) continue;
+        Vec3 pp=getPos(tr,nullptr); if(!Finite(pp)) continue;
+        float dx=pp.x-local.x,dy=pp.y-local.y,dz=pp.z-local.z;
+        float d=dx*dx+dy*dy+dz*dz;
+        if(d<bestD){bestD=d;best=obj;}
+    }
+    if(!best){ std::snprintf(buf,bufSize,"skill fail: none"); return 1; }
+    void* skills=*(void**)((char*)best+0x68);
+    int64_t skillLen=skills?*(int64_t*)((char*)skills+0x18):-1;
+    float castTimer=*(float*)((char*)best+0x130);
+    float obf=0; DecodeObfFloat(best,0x134,&obf);
+    std::snprintf(buf,bufSize,"skills %lld cast %.3f obf %.3f dist %.1f",
+        (long long)skillLen,castTimer,obf,std::sqrt(bestD));
+    return 1;
 }
