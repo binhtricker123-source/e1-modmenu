@@ -84,7 +84,7 @@ static UISlider* RowSlider(CGFloat y, UIView* parent, id target, SEL sel, float 
         _espLayer.strokeColor=UIColor.greenColor.CGColor;
         _espLayer.fillColor=UIColor.clearColor.CGColor; _espLayer.lineWidth=1;
         _link=[CADisplayLink displayLinkWithTarget:self selector:@selector(tick)];
-        _link.preferredFramesPerSecond=15; // light: 15 fps tick, not 60
+        _link.preferredFramesPerSecond=10; // light: 15 fps tick, not 60
         [_link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
         [self rebuild];
     } return self;
