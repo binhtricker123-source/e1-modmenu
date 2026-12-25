@@ -15,6 +15,10 @@ extern "C" void EL_ApplyPlayerConfig(const ModConfig& c);
 extern "C" int EL_DumpHealth(char* buf,int bufSize);
 extern "C" int EL_DumpHealthPage(char* buf,int bufSize,int start);
 extern "C" int EL_FindValue(char* buf,int bufSize,float target);
+extern "C" bool EL_HealFull();
+extern "C" bool EL_TeleportNearest();
+extern "C" int EL_DumpMovement(char* buf,int bufSize);
+extern "C" int EL_DumpSkill(char* buf,int bufSize);
 bool hooks::Install(){ return Il2Cpp::Init(); }
 void hooks::Tick(){ EL_ApplyPlayerConfig(g_cfg); }
 void hooks::Teleport(float x,float y,float z){ EL_SetLocalPosition({x,y,z}); }
@@ -44,11 +48,25 @@ const char* hooks::ConsoleExec(const char* line){
             std::snprintf(reply,sizeof reply,"%s",n>0?buf:"find fail");
             return reply;
         }
+        if(!std::strcmp(cmd,"heal")){
+            std::snprintf(reply,sizeof reply,"%s",EL_HealFull()?"healed":"heal fail");
+            return reply;
+        }
+        if(!std::strcmp(cmd,"tpnear")){
+            std::snprintf(reply,sizeof reply,"%s",EL_TeleportNearest()?"tp nearest ok":"no entity");
+            return reply;
+        }
+        if(!std::strcmp(cmd,"move")){
+            EL_DumpMovement(reply,sizeof reply); return reply;
+        }
+        if(!std::strcmp(cmd,"skill")){
+            EL_DumpSkill(reply,sizeof reply); return reply;
+        }
         if(!std::strcmp(cmd,"pos")){
             Entity buf[1]; Vec3 p{0,0,0}; EL_CollectEntities(buf,0,&p);
             std::snprintf(reply,sizeof reply,"pos %.2f %.2f %.2f",p.x,p.y,p.z); return reply;
         }
     }
-    std::snprintf(reply,sizeof reply,"cmds: tp x y z | speed n | dmg n | god | esp | pos | hp [n] | find <v>");
+    std::snprintf(reply,sizeof reply,"cmds: tp x y z | speed n | dmg n | god | esp | pos | hp [n] | find <v> | heal | tpnear | move | skill");
     return reply;
 }
