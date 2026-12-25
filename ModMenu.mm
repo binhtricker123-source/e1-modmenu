@@ -8,6 +8,7 @@ struct ELEntity{ float x,y,z,hp,hpMax; int kind; };
 struct ELVec3{ float x,y,z; };
 extern "C" int EL_CollectEntities(ELEntity* out,int max,ELVec3* localPos);
 extern "C" bool EL_ProjectToScreen(ELVec3 world,float* sx,float* sy,float* depth);
+extern "C" bool EL_ScreenSize(int* w,int* h);
 
 @interface ELMenu : UIView
 @property (nonatomic,strong) UISegmentedControl* tabs;
@@ -101,8 +102,10 @@ static UISlider* RowSlider(CGFloat y, UIView* parent, id target, SEL sel, float 
     ELEntity ents[128];
     int n=EL_CollectEntities(ents,128,&local);
     if(n<=0){ _espLayer.path=nil; return; }
-    CGFloat scale=UIScreen.mainScreen.scale;
     CGSize bounds=self.superview?self.superview.bounds.size:UIScreen.mainScreen.bounds.size;
+    int sw=0,sh=0; EL_ScreenSize(&sw,&sh);
+    CGFloat kx=sw>0?bounds.width/sw:1.0/UIScreen.mainScreen.scale;
+    CGFloat ky=sh>0?bounds.height/sh:1.0/UIScreen.mainScreen.scale;
     UIBezierPath* path=[UIBezierPath bezierPath];
     for(int i=0;i<n;i++){
         if(ents[i].kind==0 && !g_cfg.espPlayer) continue;
@@ -115,8 +118,8 @@ static UISlider* RowSlider(CGFloat y, UIView* parent, id target, SEL sel, float 
         ELVec3 h{ents[i].x,ents[i].y+1.8f,ents[i].z};
         if(!EL_ProjectToScreen(f,&fx,&fy,&fd)) continue;
         if(!EL_ProjectToScreen(h,&hx,&hy,&hd)) continue;
-        CGFloat x1=fx/scale, y1=bounds.height-fy/scale;
-        CGFloat y2=bounds.height-hy/scale;
+        CGFloat x1=fx*kx, y1=bounds.height-fy*ky;
+        CGFloat y2=bounds.height-hy*ky;
         CGFloat height=fabs(y1-y2); if(height<8) height=8;
         CGFloat width=height*0.45;
         [path appendPath:[UIBezierPath bezierPathWithRect:
