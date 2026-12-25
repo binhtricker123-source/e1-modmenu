@@ -38,7 +38,7 @@ bool Finite(Vec3 p){
 }
 void* LocalTransform(void** outCache=nullptr){
     if(!Il2Cpp::Init()) return nullptr;
-    void* klass=il2cpp_extra::ClassAny("","PlayerCharacterCache");
+    void* klass=il2cpp_extra::ClassAny("CombatAnimal.CommonNetworking.Character","PlayerCharacterCache");
     void* type=il2cpp_extra::TypeObject(klass);
     if(!type) return nullptr;
     auto find=(FindFn)Il2Cpp::AtRva(kFindObjectsOfType);
@@ -92,9 +92,9 @@ extern "C" int EL_CollectEntities(Entity* out,int max,Vec3* localPos){
     if(Finite(p)&&localPos) *localPos=p;
     if(!out||max<=0) return 0;
     int n=0;
-    n=ScanClass("","PlayerCharacterCache",0,out,max,n,p);
-    n=ScanClass("","NpcCharacterCache",1,out,max,n,p);
-    n=ScanClass("CombatAnimal.Town.TownNPC","TownNPCCharacterCache",1,out,max,n,p);
+    n=ScanClass("CombatAnimal.CommonNetworking.Character","PlayerCharacterCache",0,out,max,n,p);
+    n=ScanClass("CombatAnimal.CommonNetworking.Character","NpcCharacterCache",1,out,max,n,p);
+    n=ScanClass("CombatAnimal.CommonControllers.Characters","TownNPCCharacterCache",1,out,max,n,p);
     return n;
 }
 extern "C" bool EL_ProjectToScreen(Vec3 world,float* sx,float* sy,float* depth){
@@ -128,32 +128,41 @@ extern "C" void EL_ApplyPlayerConfig(const ModConfig& c){
 // Diagnostic: decode obfuscated-float fields of every NetworkHealthController
 // so the user can match them against the HP shown in game.
 extern "C" int EL_DumpHealth(char* buf,int bufSize){
-    if(!buf||bufSize<=0||!Il2Cpp::Init()) return 0;
+    if(!buf||bufSize<=0) return 0;
     buf[0]=0;
-    void* klass=il2cpp_extra::ClassAny("","NetworkHealthController");
+    auto fail=[&](const char* stage){
+        return std::snprintf(buf,bufSize,"hp fail: %s",stage);
+    };
+    if(!Il2Cpp::Init()) return fail("il2cpp init");
+    void* klass=il2cpp_extra::ClassAny("CombatAnimal.CommonNetworking.Health","NetworkHealthController");
+    if(!klass) return fail("class not found");
     void* type=il2cpp_extra::TypeObject(klass);
-    if(!type) return 0;
+    if(!type) return fail("type object null");
     auto find=(FindFn)Il2Cpp::AtRva(kFindObjectsOfType);
     void* arr=find(type,nullptr);
-    if(!arr) return 0;
+    if(!arr) return fail("FindObjectsOfType null");
     int64_t len=*(int64_t*)((char*)arr+0x18);
-    if(len<0||len>64) return 0;
-    int written=0;
+    if(len<0||len>512) return fail("bad array length");
+    // Header first: a screenshot then shows found vs decoded even when
+    // every field fails to decode. '?' marks a field whose duplicate
+    // pair disagreed, instead of silently dropping the whole object.
+    int written=std::snprintf(buf,bufSize,"found=%lld\n",(long long)len);
     const size_t offs[3]={0x78,0x90,0xD8};
     for(int64_t i=0;i<len;i++){
         void* obj=*(void**)((char*)arr+0x20+i*8);
         if(!Alive(obj)) continue;
-        float vals[3]={0,0,0}; bool ok=true;
+        char fields[3][24];
         for(int k=0;k<3;k++){
             uint32_t w[6]; std::memcpy(w,(char*)obj+offs[k],sizeof w);
             uint32_t b1=Ror(w[0],16)^w[1], b2=Ror(w[2],16)^w[3];
-            if(b1!=b2){ ok=false; break; }
-            std::memcpy(&vals[k],&b1,4);
-            if(!std::isfinite(vals[k])){ ok=false; break; }
+            float v=0; std::memcpy(&v,&b1,4);
+            if(b1==b2&&std::isfinite(v))
+                std::snprintf(fields[k],sizeof fields[k],"%.1f",v);
+            else
+                std::snprintf(fields[k],sizeof fields[k],"?%08x/%08x",b1,b2);
         }
-        if(!ok) continue;
         int n=std::snprintf(buf+written,bufSize-written,
-            "#%lld %.1f %.1f %.1f\n",(long long)i,vals[0],vals[1],vals[2]);
+            "#%lld %s %s %s\n",(long long)i,fields[0],fields[1],fields[2]);
         if(n<=0) break;
         written+=n; if(written>=bufSize-1) break;
     }
