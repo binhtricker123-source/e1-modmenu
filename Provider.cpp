@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <cstring>
 #include <cstdio>
+#include <ctime>
 struct Entity { Vec3 pos; float hp, hpMax; int kind; };
 namespace {
 constexpr uintptr_t kFindObjectsOfType = 0x54F97CC; // UnityEngine.Object
@@ -37,6 +38,11 @@ bool Finite(Vec3 p){
         && std::fabs(p.x)<100000 && std::fabs(p.y)<100000 && std::fabs(p.z)<100000;
 }
 void* LocalTransform(void** outCache=nullptr){
+    static void* cachedTr=nullptr; static void* cachedObj=nullptr;
+    static std::time_t cachedAt=0;
+    if(cachedTr && Alive(cachedTr) && std::time(nullptr)-cachedAt<5){
+        if(outCache)*outCache=cachedObj; return cachedTr;
+    }
     if(!Il2Cpp::Init()) return nullptr;
     void* klass=il2cpp_extra::ClassAny("CombatAnimal.CommonNetworking.Character","PlayerCharacterCache");
     void* type=il2cpp_extra::TypeObject(klass);
@@ -53,7 +59,8 @@ void* LocalTransform(void** outCache=nullptr){
         bool isMe=false;
         if(!DecodeIsMe(obj,&isMe)||!isMe) continue;
         void* tr=getTr(obj,nullptr);
-        if(Alive(tr)){ if(outCache)*outCache=obj; return tr; }
+        if(Alive(tr)){ cachedTr=tr; cachedObj=obj; cachedAt=std::time(nullptr);
+            if(outCache)*outCache=obj; return tr; }
     }
     return nullptr;
 }
@@ -84,6 +91,14 @@ static int ScanClass(const char* ns,const char* name,int kind,Entity* out,int ma
     return count;
 }
 extern "C" int EL_CollectEntities(Entity* out,int max,Vec3* localPos){
+    static Entity cache[128]; static int cacheN=0; static Vec3 cacheLocal{0,0,0};
+    static std::time_t cacheAt=0;
+    if(out && max>0 && std::time(nullptr)-cacheAt<1 && cacheN>0){
+        int n=cacheN<max?cacheN:max;
+        std::memcpy(out,cache,n*sizeof(Entity));
+        if(localPos)*localPos=cacheLocal;
+        return n;
+    }
     if(localPos) *localPos={0,0,0};
     void* tr=LocalTransform();
     if(!tr) return 0;
@@ -95,6 +110,8 @@ extern "C" int EL_CollectEntities(Entity* out,int max,Vec3* localPos){
     n=ScanClass("CombatAnimal.CommonNetworking.Character","PlayerCharacterCache",0,out,max,n,p);
     n=ScanClass("CombatAnimal.CommonNetworking.Character","NpcCharacterCache",1,out,max,n,p);
     n=ScanClass("CombatAnimal.CommonControllers.Characters","TownNPCCharacterCache",1,out,max,n,p);
+    if(n>0){ std::memcpy(cache,out,(n<128?n:128)*sizeof(Entity));
+        cacheN=n<128?n:128; cacheLocal=p; cacheAt=std::time(nullptr); }
     return n;
 }
 extern "C" bool EL_ProjectToScreen(Vec3 world,float* sx,float* sy,float* depth){
@@ -166,5 +183,73 @@ extern "C" int EL_DumpHealth(char* buf,int bufSize){
         if(n<=0) break;
         written+=n; if(written>=bufSize-1) break;
     }
+    return written;
+}
+
+// --- Diagnostics toolkit: read real values instead of guessing offsets ---
+static bool DecodeObfFloat(void* obj,size_t off,float* out){
+    uint32_t w[6]; std::memcpy(w,(char*)obj+off,sizeof w);
+    uint32_t b1=Ror(w[0],16)^w[1], b2=Ror(w[2],16)^w[3];
+    if(b1!=b2) return false;
+    float v; std::memcpy(&v,&b1,4);
+    if(!std::isfinite(v)) return false;
+    *out=v; return true;
+}
+extern "C" int EL_DumpHealthPage(char* buf,int bufSize,int start){
+    if(!buf||bufSize<=0||!Il2Cpp::Init()) return 0;
+    void* klass=il2cpp_extra::ClassAny("CombatAnimal.CommonNetworking.Health","NetworkHealthController");
+    void* type=il2cpp_extra::TypeObject(klass);
+    if(!type) return std::snprintf(buf,bufSize,"hp fail: type");
+    auto find=(FindFn)Il2Cpp::AtRva(kFindObjectsOfType);
+    void* arr=find(type,nullptr);
+    if(!arr) return std::snprintf(buf,bufSize,"hp fail: find");
+    int64_t len=*(int64_t*)((char*)arr+0x18);
+    if(len<0||len>512) return std::snprintf(buf,bufSize,"hp fail: len");
+    int written=std::snprintf(buf,bufSize,"found=%lld from=%d\n",(long long)len,start);
+    const size_t offs[3]={0x78,0x90,0xD8};
+    for(int64_t i=start;i<len && i<start+10;i++){
+        void* obj=*(void**)((char*)arr+0x20+i*8);
+        if(!Alive(obj)) continue;
+        float v[3]={0,0,0};
+        for(int k=0;k<3;k++) DecodeObfFloat(obj,offs[k],&v[k]);
+        int n=std::snprintf(buf+written,bufSize-written,"#%lld %.1f %.1f %.1f\n",
+            (long long)i,v[0],v[1],v[2]);
+        if(n<=0) break; written+=n; if(written>=bufSize-1) break;
+    }
+    return written;
+}
+// find <value>: search obfuscated-float fields of all health controllers
+// and local player cache for an exact value (e.g. find 774).
+extern "C" int EL_FindValue(char* buf,int bufSize,float target){
+    if(!buf||bufSize<=0||!Il2Cpp::Init()) return 0;
+    int written=std::snprintf(buf,bufSize,"find %.1f\n",target);
+    struct Cls{const char* ns; const char* name;};
+    const Cls classes[]={
+        {"CombatAnimal.CommonNetworking.Health","NetworkHealthController"},
+        {"CombatAnimal.CommonNetworking.Character","PlayerCharacterCache"},
+        {"CombatAnimal.CommonNetworking.Character","NpcCharacterCache"},
+    };
+    auto find=(FindFn)Il2Cpp::AtRva(kFindObjectsOfType);
+    for(auto c: classes){
+        void* type=il2cpp_extra::TypeObject(il2cpp_extra::ClassAny(c.ns,c.name));
+        if(!type) continue;
+        void* arr=find(type,nullptr); if(!arr) continue;
+        int64_t len=*(int64_t*)((char*)arr+0x18);
+        if(len<0||len>512) continue;
+        for(int64_t i=0;i<len;i++){
+            void* obj=*(void**)((char*)arr+0x20+i*8);
+            if(!Alive(obj)) continue;
+            for(size_t off=0x20;off<=0xF0;off+=8){
+                float v; if(!DecodeObfFloat(obj,off,&v)) continue;
+                if(std::fabs(v-target)<0.6f){
+                    int n=std::snprintf(buf+written,bufSize-written,
+                        "%s #%lld +0x%zx = %.1f\n",c.name,(long long)i,off,v);
+                    if(n<=0) return written;
+                    written+=n; if(written>=bufSize-64) return written;
+                }
+            }
+        }
+    }
+    if(written<20) written+=std::snprintf(buf+written,bufSize-written,"no match\n");
     return written;
 }
