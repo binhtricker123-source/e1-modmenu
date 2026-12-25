@@ -22,7 +22,7 @@ void hooks::SavePosition(){
 }
 void hooks::LoadPosition(){ if(g_hasSaved) EL_SetLocalPosition(g_saved); }
 const char* hooks::ConsoleExec(const char* line){
-    static char reply[256];
+    static char reply[1024]; // hp list must not truncate at 256
     char cmd[64]={0}; float a=0,b=0,c=0;
     if(std::sscanf(line,"%63s %f %f %f",cmd,&a,&b,&c)>=1){
         if(!std::strcmp(cmd,"tp")){ Teleport(a,b,c); std::snprintf(reply,sizeof reply,"tp %.1f %.1f %.1f",a,b,c); return reply; }
