@@ -4,6 +4,10 @@
 #import <QuartzCore/QuartzCore.h>
 #include "Config.h"
 #include "Hooks.h"
+struct ELEntity{ float x,y,z,hp,hpMax; int kind; };
+struct ELVec3{ float x,y,z; };
+extern "C" int EL_CollectEntities(ELEntity* out,int max,ELVec3* localPos);
+extern "C" bool EL_ProjectToScreen(ELVec3 world,float* sx,float* sy,float* depth);
 
 @interface ELMenu : UIView
 @property (nonatomic,strong) UISegmentedControl* tabs;
@@ -14,18 +18,18 @@
 
 static ELMenu* g_menu=nil;
 static UILabel* RowLabel(NSString* t, CGFloat y, UIView* parent){
-    UILabel* l=[[UILabel alloc]initWithFrame:CGRectMake(12,y,170,28)];
-    l.text=t; l.textColor=UIColor.whiteColor; l.font=[UIFont systemFontOfSize:13];
+    UILabel* l=[[UILabel alloc]initWithFrame:CGRectMake(12,y,140,26)];
+    l.text=t; l.textColor=UIColor.whiteColor; l.font=[UIFont systemFontOfSize:12.5 weight:UIFontWeightMedium];
     [parent addSubview:l]; return l;
 }
 static UISwitch* RowSwitch(CGFloat y, UIView* parent, id target, SEL sel, BOOL on){
-    UISwitch* s=[[UISwitch alloc]initWithFrame:CGRectMake(196,y,51,28)];
-    s.on=on; s.transform=CGAffineTransformMakeScale(0.8,0.8);
+    UISwitch* s=[[UISwitch alloc]initWithFrame:CGRectMake(188,y,51,26)];
+    s.on=on; s.transform=CGAffineTransformMakeScale(0.72,0.72); s.onTintColor=[UIColor colorWithRed:0.16 green:0.62 blue:0.32 alpha:1];
     [s addTarget:target action:sel forControlEvents:UIControlEventValueChanged];
     [parent addSubview:s]; return s;
 }
 static UISlider* RowSlider(CGFloat y, UIView* parent, id target, SEL sel, float mn, float mx, float v){
-    UISlider* s=[[UISlider alloc]initWithFrame:CGRectMake(120,y,130,28)];
+    UISlider* s=[[UISlider alloc]initWithFrame:CGRectMake(112,y,126,26)];
     s.minimumValue=mn; s.maximumValue=mx; s.value=v;
     [s addTarget:target action:sel forControlEvents:UIControlEventValueChanged];
     [parent addSubview:s]; return s;
@@ -34,20 +38,46 @@ static UISlider* RowSlider(CGFloat y, UIView* parent, id target, SEL sel, float 
 @implementation ELMenu
 - (instancetype)initWithFrame:(CGRect)f{
     if((self=[super initWithFrame:f])){
-        self.backgroundColor=[UIColor colorWithWhite:0.05 alpha:0.82];
-        self.layer.cornerRadius=14; self.clipsToBounds=YES; self.hidden=YES;
-        _tabs=[[UISegmentedControl alloc]initWithItems:@[@"Player",@"Combat",@"ESP",@"Teleport",@"Console"]];
-        _tabs.frame=CGRectMake(8,8,264,30); _tabs.selectedSegmentIndex=0;
+        self.backgroundColor=[UIColor colorWithRed:0.07 green:0.16 blue:0.10 alpha:0.88];
+        self.layer.cornerRadius=18; self.layer.borderWidth=1; self.layer.borderColor=[UIColor colorWithRed:0.85 green:0.65 blue:0.25 alpha:0.8].CGColor; self.clipsToBounds=YES; self.hidden=YES;
+        _tabs=[[UISegmentedControl alloc]initWithItems:@[@"Player",@"Fight",@"ESP",@"Warp",@"Cmd"]];
+        _tabs.frame=CGRectMake(8,34,234,28); _tabs.selectedSegmentTintColor=[UIColor colorWithRed:0.72 green:0.12 blue:0.16 alpha:1]; [_tabs setTitleTextAttributes:@{NSForegroundColorAttributeName:UIColor.whiteColor,NSFontAttributeName:[UIFont systemFontOfSize:11 weight:UIFontWeightSemibold]} forState:UIControlStateNormal]; _tabs.selectedSegmentIndex=0;
         [_tabs addTarget:self action:@selector(rebuild) forControlEvents:UIControlEventValueChanged];
         [self addSubview:_tabs];
-        _body=[[UIScrollView alloc]initWithFrame:CGRectMake(0,44,280,276)];
+        _body=[[UIScrollView alloc]initWithFrame:CGRectMake(0,66,250,218)];
         [self addSubview:_body];
         UILabel* credit=[[UILabel alloc]initWithFrame:CGRectMake(0,322,280,22)];
-        credit.text=@"© mbinhle7979";
+        credit.text=@"🎄 © mbinhle7979 🎄";
         credit.textAlignment=NSTextAlignmentCenter;
         credit.textColor=[UIColor colorWithWhite:1 alpha:0.55];
         credit.font=[UIFont systemFontOfSize:11 weight:UIFontWeightSemibold];
         [self addSubview:credit];
+        UILabel* header=[[UILabel alloc]initWithFrame:CGRectMake(0,6,250,24)];
+        header.text=@"🎅 Merry Christmas 🎁";
+        header.textAlignment=NSTextAlignmentCenter;
+        header.textColor=[UIColor colorWithRed:1 green:0.85 blue:0.45 alpha:1];
+        header.font=[UIFont systemFontOfSize:15 weight:UIFontWeightBold];
+        [self addSubview:header];
+        // Lightweight falling snow inside the panel.
+        CAEmitterLayer* snow=[CAEmitterLayer layer];
+        snow.frame=CGRectMake(0,0,250,310);
+        snow.emitterPosition=CGPointMake(125,-10);
+        snow.emitterSize=CGSizeMake(250,1);
+        snow.emitterShape=kCAEmitterLayerLine;
+        CAEmitterCell* flake=[CAEmitterCell emitterCell];
+        flake.birthRate=6; flake.lifetime=7;
+        flake.velocity=28; flake.velocityRange=14;
+        flake.yAcceleration=8; flake.xAcceleration=4;
+        flake.scale=0.035; flake.scaleRange=0.025;
+        flake.alphaRange=0.5; flake.spin=0.6; flake.spinRange=1.2;
+        UIGraphicsBeginImageContextWithOptions(CGSizeMake(10,10),NO,0);
+        [[UIColor whiteColor] setFill];
+        [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(0,0,10,10)] fill];
+        flake.contents=(id)UIGraphicsGetImageFromCurrentImageContext().CGImage;
+        UIGraphicsEndImageContext();
+        snow.emitterCells=@[flake];
+        snow.opacity=0.75;
+        [self.layer insertSublayer:snow atIndex:0];
         UIPanGestureRecognizer* pan=[[UIPanGestureRecognizer alloc]initWithTarget:self action:@selector(drag:)];
         [self addGestureRecognizer:pan];
         _espLayer=[CAShapeLayer layer];
@@ -67,8 +97,45 @@ static UISlider* RowSlider(CGFloat y, UIView* parent, id target, SEL sel, float 
 - (void)tick{ hooks::Tick(); [self drawESP]; }
 - (void)drawESP{
     if(!g_cfg.espPlayer && !g_cfg.espMob && !g_cfg.radar){ _espLayer.path=nil; return; }
-    // Entity projection is provided by the game provider (README);
-    // this layer only renders the resulting screen-space boxes/dots.
+    ELVec3 local{0,0,0};
+    ELEntity ents[128];
+    int n=EL_CollectEntities(ents,128,&local);
+    if(n<=0){ _espLayer.path=nil; return; }
+    CGFloat scale=UIScreen.mainScreen.scale;
+    CGSize bounds=self.superview?self.superview.bounds.size:UIScreen.mainScreen.bounds.size;
+    UIBezierPath* path=[UIBezierPath bezierPath];
+    for(int i=0;i<n;i++){
+        if(ents[i].kind==0 && !g_cfg.espPlayer) continue;
+        if(ents[i].kind==1 && !g_cfg.espMob) continue;
+        float dx=ents[i].x-local.x, dz=ents[i].z-local.z;
+        float dist=sqrtf(dx*dx+dz*dz);
+        if(dist>g_cfg.espRange) continue;
+        float fx,fy,fd,hx,hy,hd;
+        ELVec3 f{ents[i].x,ents[i].y,ents[i].z};
+        ELVec3 h{ents[i].x,ents[i].y+1.8f,ents[i].z};
+        if(!EL_ProjectToScreen(f,&fx,&fy,&fd)) continue;
+        if(!EL_ProjectToScreen(h,&hx,&hy,&hd)) continue;
+        CGFloat x1=fx/scale, y1=bounds.height-fy/scale;
+        CGFloat y2=bounds.height-hy/scale;
+        CGFloat height=fabs(y1-y2); if(height<8) height=8;
+        CGFloat width=height*0.45;
+        [path appendPath:[UIBezierPath bezierPathWithRect:
+            CGRectMake(x1-width/2,y2,width,height)]];
+        [path moveToPoint:CGPointMake(bounds.width/2,bounds.height)];
+        [path addLineToPoint:CGPointMake(x1,y1)];
+        if(g_cfg.radar){
+            CGFloat r=55, cx=r+14, cy=r+70;
+            CGFloat rx=cx+dx/g_cfg.espRange*r, ry=cy+dz/g_cfg.espRange*r;
+            [path appendPath:[UIBezierPath bezierPathWithOvalInRect:
+                CGRectMake(rx-2,ry-2,4,4)]];
+        }
+    }
+    if(g_cfg.radar){
+        [path appendPath:[UIBezierPath bezierPathWithOvalInRect:
+            CGRectMake(14,70,110,110)]];
+    }
+    _espLayer.frame=CGRectMake(0,0,bounds.width,bounds.height);
+    _espLayer.path=path.CGPath;
 }
 - (void)rebuild{
     for(UIView* v in _body.subviews) [v removeFromSuperview];
@@ -112,25 +179,25 @@ static UISlider* RowSlider(CGFloat y, UIView* parent, id target, SEL sel, float 
         [save addTarget:self action:@selector(doSave) forControlEvents:UIControlEventTouchUpInside];
         [_body addSubview:save];
         UIButton* load=[UIButton buttonWithType:UIButtonTypeSystem];
-        load.frame=CGRectMake(204,y,60,32); [load setTitle:@"Load" forState:UIControlStateNormal];
+        load.frame=CGRectMake(196,y,46,32); [load setTitle:@"Load" forState:UIControlStateNormal];
         [load addTarget:self action:@selector(doLoad) forControlEvents:UIControlEventTouchUpInside];
         [_body addSubview:load]; y+=40;
     } else { // Console
-        UITextField* tf=[[UITextField alloc]initWithFrame:CGRectMake(12,y,180,30)];
+        UITextField* tf=[[UITextField alloc]initWithFrame:CGRectMake(12,y,170,30)];
         tf.placeholder=@"tp 0 0 0 / speed 2 / god";
         tf.backgroundColor=[UIColor colorWithWhite:1 alpha:0.12];
         tf.textColor=UIColor.whiteColor; tf.tag=200; [_body addSubview:tf];
         UIButton* run=[UIButton buttonWithType:UIButtonTypeSystem];
-        run.frame=CGRectMake(198,y,64,30); [run setTitle:@"Run" forState:UIControlStateNormal];
+        run.frame=CGRectMake(188,y,54,30); [run setTitle:@"Run" forState:UIControlStateNormal];
         [run addTarget:self action:@selector(doConsole) forControlEvents:UIControlEventTouchUpInside];
         [_body addSubview:run]; y+=38;
-        UILabel* out=[[UILabel alloc]initWithFrame:CGRectMake(12,y,256,120)];
+        UILabel* out=[[UILabel alloc]initWithFrame:CGRectMake(12,y,226,120)];
         out.numberOfLines=0; out.textColor=UIColor.greenColor;
         out.font=[UIFont fontWithName:@"Menlo" size:11]; out.tag=201;
         out.text=@"cmds: tp x y z | speed n | dmg n | god | esp | pos";
         [_body addSubview:out]; y+=124;
     }
-    _body.contentSize=CGSizeMake(280,y+8);
+    _body.contentSize=CGSizeMake(250,y+8);
 }
 - (void)swGod:(UISwitch*)s{g_cfg.godMode=s.on;}
 - (void)swStam:(UISwitch*)s{g_cfg.unlimitedStamina=s.on;}
@@ -163,23 +230,45 @@ static UISlider* RowSlider(CGFloat y, UIView* parent, id target, SEL sel, float 
 }
 @end
 
-__attribute__((constructor)) static void ELInit(){
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(3*NSEC_PER_SEC)),
-                   dispatch_get_main_queue(), ^{
-        hooks::Install();
-        UIWindow* win=nil;
-        for(UIWindow* w in UIApplication.sharedApplication.windows)
+static void ELAttach(int attempt){
+    UIWindow* win=nil;
+    for(UIScene* scene in UIApplication.sharedApplication.connectedScenes){
+        if(![scene isKindOfClass:UIWindowScene.class]) continue;
+        for(UIWindow* w in ((UIWindowScene*)scene).windows){
             if(w.isKeyWindow){ win=w; break; }
-        if(!win) win=UIApplication.sharedApplication.windows.firstObject;
-        if(!win) return;
-        g_menu=[[ELMenu alloc]initWithFrame:CGRectMake(20,120,280,352)];
-        [win addSubview:g_menu];
-        [win.layer addSublayer:g_menu.espLayer];
-        UITapGestureRecognizer* tap=[[UITapGestureRecognizer alloc]
-            initWithTarget:g_menu action:@selector(toggle)];
-        tap.numberOfTouchesRequired=3; // discreet: 3-finger tap
-        [win addGestureRecognizer:tap];
-    });
+            if(!win) win=w;
+        }
+        if(win && win.isKeyWindow) break;
+    }
+    if(!win || g_menu){
+        if(!g_menu && attempt<30)
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(2*NSEC_PER_SEC)),
+                           dispatch_get_main_queue(), ^{ ELAttach(attempt+1); });
+        return;
+    }
+    hooks::Install();
+    g_menu=[[ELMenu alloc]initWithFrame:CGRectMake(16,90,250,310)];
+    [win addSubview:g_menu];
+    [win.layer addSublayer:g_menu.espLayer];
+    UITapGestureRecognizer* tap=[[UITapGestureRecognizer alloc]
+        initWithTarget:g_menu action:@selector(toggle)];
+    tap.numberOfTouchesRequired=3; // discreet: 3-finger tap
+    [win addGestureRecognizer:tap];
+    // One-time discreet confirmation, fades out by itself.
+    UILabel* toast=[[UILabel alloc]initWithFrame:CGRectMake(0,60,win.bounds.size.width,24)];
+    toast.text=@"🎄 © mbinhle7979 🎄";
+    toast.textAlignment=NSTextAlignmentCenter;
+    toast.textColor=[UIColor colorWithWhite:1 alpha:0.85];
+    toast.font=[UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
+    toast.userInteractionEnabled=NO;
+    [win addSubview:toast];
+    [UIView animateWithDuration:1.0 delay:1.5 options:0
+                     animations:^{ toast.alpha=0; }
+                     completion:^(BOOL done){ [toast removeFromSuperview]; }];
+}
+__attribute__((constructor)) static void ELInit(){
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(1*NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{ ELAttach(0); });
 }
 @interface ELMenu (Toggle) @end
 @implementation ELMenu (Toggle)
