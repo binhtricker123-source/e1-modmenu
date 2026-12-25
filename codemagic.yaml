@@ -1,0 +1,33 @@
+workflows:
+  elmenu-dylib:
+    name: Build ELMenu dylib
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      xcode: latest
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: main
+          include: true
+    scripts:
+      - name: Build dylib
+        script: |
+          set -e
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          if [ -f src/ModMenu.mm ]; then
+            SRC="src/ModMenu.mm src/Hooks.cpp src/Il2Cpp.cpp src/Provider.cpp"
+            INC="-Isrc"
+          else
+            SRC="ModMenu.mm Hooks.cpp Il2Cpp.cpp Provider.cpp"
+            INC="-I."
+          fi
+          clang++ -arch arm64 -isysroot "$SDK" -miphoneos-version-min=15.0 \
+            -std=c++17 -O2 -fobjc-arc -Wall $INC $SRC \
+            -dynamiclib -framework UIKit -framework QuartzCore -framework Foundation \
+            -o libELMenu.dylib
+          file libELMenu.dylib
+          otool -L libELMenu.dylib
+    artifacts:
+      - libELMenu.dylib
