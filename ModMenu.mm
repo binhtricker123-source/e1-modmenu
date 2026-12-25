@@ -4,6 +4,7 @@
 #import <QuartzCore/QuartzCore.h>
 #include "Config.h"
 #include "Hooks.h"
+#include <cstring>
 struct ELEntity{ float x,y,z,hp,hpMax; int kind; };
 struct ELVec3{ float x,y,z; };
 extern "C" int EL_CollectEntities(ELEntity* out,int max,ELVec3* localPos);
@@ -54,7 +55,7 @@ static UISlider* RowSlider(CGFloat y, UIView* parent, id target, SEL sel, float 
         credit.font=[UIFont systemFontOfSize:11 weight:UIFontWeightSemibold];
         [self addSubview:credit];
         UILabel* header=[[UILabel alloc]initWithFrame:CGRectMake(0,6,250,24)];
-        header.text=@"🎅 Merry Christmas 🎁";
+        header.text=@"🎅 Merry Christmas VIP 🎁";
         header.textAlignment=NSTextAlignmentCenter;
         header.textColor=[UIColor colorWithRed:1 green:0.85 blue:0.45 alpha:1];
         header.font=[UIFont systemFontOfSize:15 weight:UIFontWeightBold];
@@ -87,6 +88,9 @@ static UISlider* RowSlider(CGFloat y, UIView* parent, id target, SEL sel, float 
         _link=[CADisplayLink displayLinkWithTarget:self selector:@selector(tick)];
         _link.preferredFramesPerSecond=10; // light: 15 fps tick, not 60
         [_link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+        NSData* saved=[NSUserDefaults.standardUserDefaults dataForKey:@"elmenu_cfg_v1"];
+        if(saved && saved.length==sizeof(ModConfig))
+            std::memcpy(&g_cfg,saved.bytes,sizeof(ModConfig));
         [self rebuild];
     } return self;
 }
@@ -95,7 +99,15 @@ static UISlider* RowSlider(CGFloat y, UIView* parent, id target, SEL sel, float 
     self.center=CGPointMake(self.center.x+t.x,self.center.y+t.y);
     [g setTranslation:CGPointZero inView:self.superview];
 }
-- (void)tick{ hooks::Tick(); [self drawESP]; }
+- (void)tick{
+    hooks::Tick(); [self drawESP];
+    static ModConfig last{}; static bool first=true;
+    if(first || std::memcmp(&last,&g_cfg,sizeof(ModConfig))!=0){
+        first=false; last=g_cfg;
+        NSData* data=[NSData dataWithBytes:&g_cfg length:sizeof(ModConfig)];
+        [NSUserDefaults.standardUserDefaults setObject:data forKey:@"elmenu_cfg_v1"];
+    }
+}
 - (void)drawESP{
     if(!g_cfg.espPlayer && !g_cfg.espMob && !g_cfg.radar){ _espLayer.path=nil; return; }
     ELVec3 local{0,0,0};
@@ -104,6 +116,10 @@ static UISlider* RowSlider(CGFloat y, UIView* parent, id target, SEL sel, float 
     if(n<=0){ _espLayer.path=nil; return; }
     CGSize bounds=self.superview?self.superview.bounds.size:UIScreen.mainScreen.bounds.size;
     int sw=0,sh=0; EL_ScreenSize(&sw,&sh);
+    // Game is landscape; UIKit window bounds may report portrait.
+    if(sw>sh && bounds.width<bounds.height){
+        CGFloat tmp=bounds.width; bounds.width=bounds.height; bounds.height=tmp;
+    }
     CGFloat kx=sw>0?bounds.width/sw:1.0/UIScreen.mainScreen.scale;
     CGFloat ky=sh>0?bounds.height/sh:1.0/UIScreen.mainScreen.scale;
     UIBezierPath* path=[UIBezierPath bezierPath];
@@ -119,6 +135,7 @@ static UISlider* RowSlider(CGFloat y, UIView* parent, id target, SEL sel, float 
         if(!EL_ProjectToScreen(f,&fx,&fy,&fd)) continue;
         if(!EL_ProjectToScreen(h,&hx,&hy,&hd)) continue;
         CGFloat x1=fx*kx, y1=bounds.height-fy*ky;
+        if(x1<-60||x1>bounds.width+60||y1<-60||y1>bounds.height+60) continue;
         CGFloat y2=bounds.height-hy*ky;
         CGFloat height=fabs(y1-y2); if(height<8) height=8;
         CGFloat width=height*0.45;
