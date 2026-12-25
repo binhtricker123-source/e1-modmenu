@@ -1,0 +1,19 @@
+name: Build ELMenu dylib
+on:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build dylib
+        run: make
+      - name: Verify
+        run: |
+          file libELMenu.dylib
+          otool -L libELMenu.dylib
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libELMenu
+          path: libELMenu.dylib
+          if-no-files-found: error
