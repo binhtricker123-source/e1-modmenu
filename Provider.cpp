@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <ctime>
 struct Entity { Vec3 pos; float hp, hpMax; int kind; };
+static bool DecodeObfFloat(void* obj,size_t off,float* out);
 namespace {
 constexpr uintptr_t kFindObjectsOfType = 0x54F97CC; // UnityEngine.Object
 constexpr uintptr_t kGetTransform      = 0x54E9310; // UnityEngine.Component
@@ -135,8 +136,45 @@ extern "C" void EL_SetLocalPosition(Vec3 p){
     setPos(tr,p,nullptr);
 }
 extern "C" void EL_ApplyPlayerConfig(const ModConfig& c){
-    // Safe subset only until stat hook points are verified on device:
-    // Fly holds current height by re-applying position each tick.
+    if(c.godMode){
+        // Verified on device 2026-12-25: find 774 ->
+        // NetworkHealthController +0x78 = 774, +0x90 = 774 (current/max).
+        void* type=il2cpp_extra::TypeObject(il2cpp_extra::ClassAny(
+            "CombatAnimal.CommonNetworking.Health","NetworkHealthController"));
+        Vec3 local{0,0,0}; EL_CollectEntities(nullptr,0,&local);
+        if(type){
+            auto find=(FindFn)Il2Cpp::AtRva(kFindObjectsOfType);
+            void* arr=find(type,nullptr);
+            if(arr){
+                int64_t len=*(int64_t*)((char*)arr+0x18);
+                auto getTr=(GetTrFn)Il2Cpp::AtRva(kGetTransform);
+                auto getPos=(GetPosFn)Il2Cpp::AtRva(kGetPosition);
+                void* best=nullptr; float bestD=1e18f;
+                for(int64_t i=0;i<len&&len<=512;i++){
+                    void* obj=*(void**)((char*)arr+0x20+i*8);
+                    if(!Alive(obj)) continue;
+                    float cur=0,mx=0;
+                    if(!DecodeObfFloat(obj,0x78,&cur)) continue;
+                    if(!DecodeObfFloat(obj,0x90,&mx)) continue;
+                    if(mx<=50) continue; // skip mobs/sentinels
+                    void* tr=getTr(obj,nullptr);
+                    if(!Alive(tr)) continue;
+                    Vec3 p=getPos(tr,nullptr); if(!Finite(p)) continue;
+                    float dx=p.x-local.x,dy=p.y-local.y,dz=p.z-local.z;
+                    float d=dx*dx+dy*dy+dz*dz;
+                    if(d<bestD){bestD=d;best=obj;}
+                }
+                if(best && bestD<25.0f){
+                    float mx=0;
+                    if(DecodeObfFloat(best,0x90,&mx)&&mx>0){
+                        using CtorFn=void(*)(void*,float,void*);
+                        auto ctor=(CtorFn)Il2Cpp::AtRva(0x48E83A8); // OitEqlxBtT.ctor(float)
+                        ctor((char*)best+0x78,mx,nullptr);
+                    }
+                }
+            }
+        }
+    }
     if(c.fly){
         Vec3 p{0,0,0}; EL_CollectEntities(nullptr,0,&p);
         if(Finite(p)) EL_SetLocalPosition(p);
@@ -252,4 +290,13 @@ extern "C" int EL_FindValue(char* buf,int bufSize,float target){
     }
     if(written<20) written+=std::snprintf(buf+written,bufSize-written,"no match\n");
     return written;
+}
+
+extern "C" bool EL_ScreenSize(int* w,int* h){
+    if(!w||!h||!Il2Cpp::Init()) return false;
+    using GetIntFn=int(*)(void*);
+    auto gw=(GetIntFn)Il2Cpp::AtRva(0x54760CC); // Screen.get_width
+    auto gh=(GetIntFn)Il2Cpp::AtRva(0x547610C); // Screen.get_height
+    *w=gw(nullptr); *h=gh(nullptr);
+    return *w>0&&*h>0;
 }
