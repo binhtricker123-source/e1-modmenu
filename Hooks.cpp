@@ -13,6 +13,8 @@ extern "C" int EL_CollectEntities(Entity* out,int max,Vec3* localPos);
 extern "C" void EL_SetLocalPosition(Vec3 p);
 extern "C" void EL_ApplyPlayerConfig(const ModConfig& c);
 extern "C" int EL_DumpHealth(char* buf,int bufSize);
+extern "C" int EL_DumpHealthPage(char* buf,int bufSize,int start);
+extern "C" int EL_FindValue(char* buf,int bufSize,float target);
 bool hooks::Install(){ return Il2Cpp::Init(); }
 void hooks::Tick(){ EL_ApplyPlayerConfig(g_cfg); }
 void hooks::Teleport(float x,float y,float z){ EL_SetLocalPosition({x,y,z}); }
@@ -32,8 +34,14 @@ const char* hooks::ConsoleExec(const char* line){
         if(!std::strcmp(cmd,"esp")){ g_cfg.espPlayer=!g_cfg.espPlayer; std::snprintf(reply,sizeof reply,"esp=%d",g_cfg.espPlayer); return reply; }
         if(!std::strcmp(cmd,"hp")){
             static char buf[1024];
-            int n=EL_DumpHealth(buf,sizeof buf);
+            int n=EL_DumpHealthPage(buf,sizeof buf,(int)a);
             std::snprintf(reply,sizeof reply,"%s",n>0?buf:"no health controller");
+            return reply;
+        }
+        if(!std::strcmp(cmd,"find")){
+            static char buf[1024];
+            int n=EL_FindValue(buf,sizeof buf,a);
+            std::snprintf(reply,sizeof reply,"%s",n>0?buf:"find fail");
             return reply;
         }
         if(!std::strcmp(cmd,"pos")){
@@ -41,6 +49,6 @@ const char* hooks::ConsoleExec(const char* line){
             std::snprintf(reply,sizeof reply,"pos %.2f %.2f %.2f",p.x,p.y,p.z); return reply;
         }
     }
-    std::snprintf(reply,sizeof reply,"cmds: tp x y z | speed n | dmg n | god | esp | pos | hp");
+    std::snprintf(reply,sizeof reply,"cmds: tp x y z | speed n | dmg n | god | esp | pos | hp [n] | find <v>");
     return reply;
 }
