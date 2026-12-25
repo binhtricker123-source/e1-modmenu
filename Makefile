@@ -4,7 +4,7 @@ CXX := clang++
 CXXFLAGS := -arch arm64 -isysroot $(SDK) -miphoneos-version-min=15.0 \
             -std=c++17 -O2 -fobjc-arc -Wall
 LDFLAGS := -dynamiclib -framework UIKit -framework QuartzCore -framework Foundation
-SRC := src/ModMenu.mm src/Hooks.cpp src/Il2Cpp.cpp src/Provider.cpp
+SRC := ModMenu.mm Hooks.cpp Il2Cpp.cpp Provider.cpp
 libELMenu.dylib: $(SRC)
 	$(CXX) $(CXXFLAGS) $(SRC) $(LDFLAGS) -o $@
 	@echo "Inject into IPA: copy to Payload/EvilLands.app/Frameworks/,"
